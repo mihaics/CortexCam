@@ -1,26 +1,47 @@
 package com.cortexcam.ai
 
+import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Holds the result of an AI analysis pass on a photo.
- * This is a minimal data class; the full AI Analyzer (Task 5) will flesh it out.
- */
 data class AiResult(
-    val scene: String,
     val label: String,
-    val confidence: Float = 0f
+    val scene: String,
+    val mood: String,
+    val objects: List<String>,
+    val colors: List<String>,
+    val description: String
 ) {
-    /** Serialise the result as a compact JSON string suitable for EXIF UserComment. */
     fun toJson(): String = JSONObject().apply {
-        put("scene", scene)
         put("label", label)
-        put("confidence", confidence)
+        put("scene", scene)
+        put("mood", mood)
+        put("objects", JSONArray(objects))
+        put("colors", JSONArray(colors))
+        put("description", description)
     }.toString()
 
-    /** Flatten the result into a set of IPTC-compatible keywords. */
     fun toKeywords(): Set<String> = buildSet {
-        if (scene.isNotBlank()) add(scene)
-        if (label.isNotBlank()) add(label)
+        add(label)
+        add(scene)
+        add(mood)
+        addAll(objects)
+    }
+
+    companion object {
+        fun fromJson(json: String): AiResult {
+            val obj = JSONObject(json)
+            return AiResult(
+                label = obj.optString("label", "Unknown"),
+                scene = obj.optString("scene", "Unknown"),
+                mood = obj.optString("mood", "Unknown"),
+                objects = obj.optJSONArray("objects")?.let { arr ->
+                    (0 until arr.length()).map { arr.getString(it) }
+                } ?: emptyList(),
+                colors = obj.optJSONArray("colors")?.let { arr ->
+                    (0 until arr.length()).map { arr.getString(it) }
+                } ?: emptyList(),
+                description = obj.optString("description", "")
+            )
+        }
     }
 }
