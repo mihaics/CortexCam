@@ -16,7 +16,6 @@ import com.cortexcam.ai.MediaPipeAnalyzer
 import com.cortexcam.ai.ModelManager
 import com.cortexcam.data.CortexCamDatabase
 import com.cortexcam.data.PhotoStatus
-import com.cortexcam.metadata.MetadataWriter
 import kotlinx.coroutines.delay
 
 class BatchProcessingWorker(
@@ -42,7 +41,6 @@ class BatchProcessingWorker(
 
         val db = CortexCamDatabase.getDatabase(applicationContext)
         val dao = db.photoDao()
-        val writer = MetadataWriter(applicationContext)
 
         Log.d(TAG, "Starting batch processing of ${photoIds.size} photos")
 
@@ -80,12 +78,6 @@ class BatchProcessingWorker(
                 }
 
                 val aiResult = if (useCloud) analyzeWithCloud(bitmap) else analyzeOnDevice(bitmap)
-
-                try {
-                    writer.writeAll(uri, aiResult)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Metadata write partially failed for photo $photoId", e)
-                }
 
                 dao.update(
                     photo.copy(
@@ -127,24 +119,37 @@ class BatchProcessingWorker(
                 KEY_PROGRESS_TOTAL to photoIds.size
             ))
 
-            // Rate limit: wait before next API call
-            if (index < photoIds.size) {
+            // Rate limit: wait before next cloud API call (not needed for on-device)
+            if (useCloud && index < photoIds.size) {
                 delay(RATE_LIMIT_DELAY_MS)
             }
         }
 
+        mediaPipeAnalyzer?.close()
+        mediaPipeAnalyzer = null
         Log.d(TAG, "Batch processing complete: $done/${photoIds.size} photos succeeded")
         return Result.success()
     }
 
-    private suspend fun analyzeOnDevice(bitmap: Bitmap): AiResult {
-        // 1. Try MediaPipe + Gemma 3n (preferred on-device)
+    private var mediaPipeAnalyzer: MediaPipeAnalyzer? = null
+
+    private fun getOrCreateMediaPipeAnalyzer(): MediaPipeAnalyzer? {
+        mediaPipeAnalyzer?.let { return it }
         val modelManager = ModelManager(applicationContext)
-        val modelPath = modelManager.modelPath()
-        if (modelPath != null && modelManager.hasEnoughRam()) {
+        val modelPath = modelManager.modelPath() ?: return null
+        if (!modelManager.hasEnoughRam()) return null
+        val analyzer = MediaPipeAnalyzer(modelPath)
+        analyzer.initialize(applicationContext)
+        mediaPipeAnalyzer = analyzer
+        return analyzer
+    }
+
+    private suspend fun analyzeOnDevice(bitmap: Bitmap): AiResult {
+        // 1. Try MediaPipe + Gemma 3n (preferred on-device, engine reused across batch)
+        val mpAnalyzer = getOrCreateMediaPipeAnalyzer()
+        if (mpAnalyzer != null) {
             try {
-                val analyzer = MediaPipeAnalyzer(modelPath)
-                return analyzer.analyze(applicationContext, bitmap)
+                return mpAnalyzer.analyze(applicationContext, bitmap)
             } catch (e: Exception) {
                 Log.w(TAG, "MediaPipe analysis failed, trying ML Kit", e)
             }

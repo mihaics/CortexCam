@@ -4,5 +4,5 @@
 # Keep ML Kit GenAI classes
 -keep class com.google.mlkit.genai.** { *; }
 
-# Keep MediaPipe classes
--keep class com.google.mediapipe.** { *; }
+# Keep LiteRT-LM classes (JNI callbacks, configs)
+-keep class com.google.ai.edge.litertlm.** { *; }

@@ -35,6 +35,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cortexcam.data.UserPreferences
@@ -257,6 +265,53 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
             }
             SettingsToggle("Rename Files", writeFilename) {
                 writeFilename = it; viewModel.preferences.writeFilename = it
+            }
+
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(16.dp))
+
+            // Files Access
+            Text("Files Access", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            val settingsContext = LocalContext.current
+            val hasFilesAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Environment.isExternalStorageManager()
+            } else true
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            if (hasFilesAccess) Icons.Default.CheckCircle else Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = if (hasFilesAccess) MaterialTheme.colorScheme.primary
+                                   else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            if (hasFilesAccess) "All files access granted"
+                            else "All files access required to write metadata",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    if (!hasFilesAccess) {
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    Uri.parse("package:com.cortexcam")
+                                )
+                                settingsContext.startActivity(intent)
+                            }
+                        }) {
+                            Text("Grant Access")
+                        }
+                    }
+                }
             }
 
             Spacer(Modifier.height(24.dp))

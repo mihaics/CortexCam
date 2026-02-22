@@ -2,6 +2,8 @@ package com.cortexcam.data
 
 import android.content.Context
 import android.net.Uri
+import com.cortexcam.ai.AiResult
+import com.cortexcam.metadata.MetadataWriter
 import com.cortexcam.worker.PhotoSyncManager
 import kotlinx.coroutines.flow.Flow
 
@@ -78,6 +80,23 @@ class PhotoRepository(private val context: Context) {
         val ids = failed.map { it.id }
         dao.updateStatusForIds(ids, PhotoStatus.PENDING)
         syncManager.enqueueBatchProcessing(ids.toLongArray())
+    }
+
+    suspend fun writeMetadataToFile(photoId: Long) {
+        val photo = dao.getById(photoId) ?: return
+        if (photo.status != PhotoStatus.DONE) return
+        val aiResult = AiResult(
+            label = photo.label ?: "",
+            scene = photo.scene ?: "",
+            mood = photo.mood ?: "",
+            objects = photo.objects?.split(",")?.filter { it.isNotBlank() } ?: emptyList(),
+            colors = photo.colors?.split(",")?.filter { it.isNotBlank() } ?: emptyList(),
+            description = photo.description ?: ""
+        )
+        val uri = Uri.parse(photo.uri)
+        val prefs = UserPreferences(context)
+        val writer = MetadataWriter(context)
+        writer.writeAll(uri, aiResult, prefs.writeExif, prefs.writeIptc, prefs.writeFilename)
     }
 
     suspend fun deleteAllData() {

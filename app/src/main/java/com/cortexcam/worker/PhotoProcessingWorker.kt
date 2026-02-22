@@ -15,7 +15,6 @@ import com.cortexcam.ai.MediaPipeAnalyzer
 import com.cortexcam.ai.ModelManager
 import com.cortexcam.data.CortexCamDatabase
 import com.cortexcam.data.PhotoStatus
-import com.cortexcam.metadata.MetadataWriter
 
 class PhotoProcessingWorker(
     appContext: Context,
@@ -38,19 +37,11 @@ class PhotoProcessingWorker(
 
         dao.update(photo.copy(status = PhotoStatus.PROCESSING))
 
-        val writer = MetadataWriter(applicationContext)
-
         return try {
             val uri = Uri.parse(photo.uri)
             val bitmap = loadScaledBitmap(uri) ?: return Result.failure()
 
             val aiResult = analyzeWithBestAvailable(bitmap)
-
-            try {
-                writer.writeAll(uri, aiResult)
-            } catch (e: Exception) {
-                Log.w(TAG, "Metadata write partially failed", e)
-            }
 
             dao.update(
                 photo.copy(

@@ -8,7 +8,7 @@ class ModelManager(private val context: Context) {
 
     companion object {
         private const val MODELS_DIR = "models"
-        private const val MODEL_FILENAME = "gemma3n.task"
+        private const val MODEL_FILENAME = "gemma3n-e2b.litertlm"
         private const val MIN_RAM_MB = 6 * 1024L
     }
 

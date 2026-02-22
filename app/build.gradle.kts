@@ -7,12 +7,12 @@ plugins {
 
 android {
     namespace = "com.cortexcam"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.cortexcam"
         minSdk = 28
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -83,8 +83,7 @@ dependencies {
     implementation(libs.mlkit.genai.image.description)
     implementation(libs.coroutines.play.services)
     implementation(libs.concurrent.futures.ktx)
-    implementation(libs.mediapipe.genai)
-    implementation(libs.mediapipe.vision)
+    implementation(libs.litertlm)
 
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)

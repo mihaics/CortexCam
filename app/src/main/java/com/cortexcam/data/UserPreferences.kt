@@ -41,7 +41,7 @@ class UserPreferences(context: Context) {
         set(value) = prefs.edit().putString("model_download_url", value).apply()
 
     companion object {
-        const val DEFAULT_MODEL_URL = "https://huggingface.co/litert-community/Gemma3n-E2B-it/resolve/main/gemma3n_e2b_it_multi_gpu_q8_ekv8.task"
+        const val DEFAULT_MODEL_URL = "https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/resolve/main/gemma-3n-E2B-it-int4.litertlm"
     }
 
     enum class BackfillMode {

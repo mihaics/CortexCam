@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.BottomSheetScaffold
@@ -33,6 +34,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberBottomSheetScaffoldState
@@ -41,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.cortexcam.data.PhotoStatus
+import com.cortexcam.metadata.PhotoExifData
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,6 +71,16 @@ fun PhotoDetailScreen(
     val photo by viewModel.photo.collectAsState()
     val currentPhoto = photo ?: return
     val context = LocalContext.current
+    val writeResult by viewModel.writeResult.collectAsState()
+    val exifData by viewModel.exifData.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(writeResult) {
+        writeResult?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearWriteResult()
+        }
+    }
 
     val scaffoldState = rememberBottomSheetScaffoldState(
         bottomSheetState = rememberStandardBottomSheetState(initialValue = SheetValue.PartiallyExpanded)
@@ -73,6 +88,7 @@ fun PhotoDetailScreen(
 
     BottomSheetScaffold(
         scaffoldState = scaffoldState,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         sheetPeekHeight = 160.dp,
         sheetDragHandle = {
             Box(
@@ -92,6 +108,11 @@ fun PhotoDetailScreen(
                     }
                 },
                 actions = {
+                    if (currentPhoto.status == PhotoStatus.DONE) {
+                        IconButton(onClick = { viewModel.writeMetadataToFile() }) {
+                            Icon(Icons.Default.SaveAlt, "Write to file")
+                        }
+                    }
                     IconButton(onClick = { viewModel.reanalyze() }) {
                         Icon(Icons.Default.Refresh, "Re-analyze")
                     }
@@ -118,6 +139,42 @@ fun PhotoDetailScreen(
                     .padding(16.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                // Original EXIF data — always shown first
+                exifData?.let { exif ->
+                    if (hasExifData(exif)) {
+                        Text("Camera & EXIF", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(8.dp))
+                        exif.cameraMake?.let { make ->
+                            val camera = listOfNotNull(make, exif.cameraModel).joinToString(" ")
+                            ExifRow("Camera", camera)
+                        }
+                        exif.lens?.let { ExifRow("Lens", it) }
+                        val exposure = listOfNotNull(
+                            exif.focalLength,
+                            exif.aperture,
+                            exif.shutterSpeed,
+                            exif.iso?.let { "ISO $it" }
+                        ).joinToString("  ")
+                        if (exposure.isNotBlank()) ExifRow("Exposure", exposure)
+                        exif.exposureCompensation?.let { ExifRow("Exp. Comp.", it) }
+                        exif.whiteBalance?.let { ExifRow("White Balance", it) }
+                        exif.flash?.let { ExifRow("Flash", it) }
+                        val dimensions = listOfNotNull(exif.imageWidth, exif.imageHeight)
+                        if (dimensions.size == 2) ExifRow("Resolution", "${dimensions[0]} x ${dimensions[1]}")
+                        exif.dateTime?.let { ExifRow("Date Taken", it) }
+                        exif.software?.let { ExifRow("Software", it) }
+                        Spacer(Modifier.height(16.dp))
+                    }
+
+                    if (exif.latitude != null && exif.longitude != null) {
+                        Text("Location", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(8.dp))
+                        ExifRow("Coordinates", String.format("%.6f, %.6f", exif.latitude, exif.longitude))
+                        exif.altitude?.let { ExifRow("Altitude", "${it}m") }
+                        Spacer(Modifier.height(16.dp))
+                    }
+                }
+
                 when (currentPhoto.status) {
                     PhotoStatus.DISCOVERED -> {
                         Text(
@@ -161,20 +218,16 @@ fun PhotoDetailScreen(
                         Spacer(Modifier.height(32.dp))
                     }
                     PhotoStatus.DONE -> {
+                        Text("AI Analysis", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(8.dp))
                         if (currentPhoto.label != null) {
-                            Text("Label", style = MaterialTheme.typography.labelLarge)
-                            Text(currentPhoto.label, style = MaterialTheme.typography.bodyLarge)
-                            Spacer(Modifier.height(8.dp))
+                            ExifRow("Label", currentPhoto.label)
                         }
                         if (currentPhoto.scene != null) {
-                            Text("Scene", style = MaterialTheme.typography.labelLarge)
-                            Text(currentPhoto.scene, style = MaterialTheme.typography.bodyLarge)
-                            Spacer(Modifier.height(8.dp))
+                            ExifRow("Scene", currentPhoto.scene)
                         }
                         if (currentPhoto.mood != null) {
-                            Text("Mood", style = MaterialTheme.typography.labelLarge)
-                            Text(currentPhoto.mood, style = MaterialTheme.typography.bodyLarge)
-                            Spacer(Modifier.height(8.dp))
+                            ExifRow("Mood", currentPhoto.mood)
                         }
                         if (!currentPhoto.objects.isNullOrEmpty()) {
                             Text("Objects", style = MaterialTheme.typography.labelLarge)
@@ -184,7 +237,7 @@ fun PhotoDetailScreen(
                                     AssistChip(onClick = {}, label = { Text(obj.trim()) })
                                 }
                             }
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(4.dp))
                         }
                         if (!currentPhoto.colors.isNullOrEmpty()) {
                             Text("Colors", style = MaterialTheme.typography.labelLarge)
@@ -202,24 +255,20 @@ fun PhotoDetailScreen(
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(4.dp))
                         }
                         if (!currentPhoto.description.isNullOrEmpty()) {
-                            Text("Description", style = MaterialTheme.typography.labelLarge)
-                            Text(currentPhoto.description, style = MaterialTheme.typography.bodyMedium)
-                            Spacer(Modifier.height(8.dp))
+                            ExifRow("Description", currentPhoto.description)
                         }
                         if (currentPhoto.processedAt != null) {
-                            Text("Processed", style = MaterialTheme.typography.labelLarge)
                             val dateFormat = SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.getDefault())
-                            Text(
-                                dateFormat.format(Date(currentPhoto.processedAt)),
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                            ExifRow("Processed", dateFormat.format(Date(currentPhoto.processedAt)))
                         }
-                        Spacer(Modifier.height(32.dp))
+                        Spacer(Modifier.height(16.dp))
                     }
                 }
+
+                Spacer(Modifier.height(32.dp))
             }
         }
     ) { innerPadding ->
@@ -232,6 +281,23 @@ fun PhotoDetailScreen(
                 .padding(innerPadding)
         )
     }
+}
+
+@Composable
+private fun ExifRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(0.35f))
+        Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.65f))
+    }
+}
+
+private fun hasExifData(exif: PhotoExifData): Boolean {
+    return exif.cameraMake != null || exif.cameraModel != null || exif.lens != null ||
+        exif.focalLength != null || exif.aperture != null || exif.shutterSpeed != null ||
+        exif.iso != null || exif.dateTime != null
 }
 
 private fun parseColor(name: String): Color {
