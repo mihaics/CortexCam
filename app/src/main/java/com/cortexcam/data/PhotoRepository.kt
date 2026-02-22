@@ -12,6 +12,8 @@ class PhotoRepository(private val context: Context) {
     private val mediaStore = MediaStoreRepository(context.contentResolver)
     private val syncManager = PhotoSyncManager(context)
 
+    suspend fun resetStuckProcessing() = dao.resetStuckProcessing()
+
     fun observeMediaChanges(): Flow<Uri?> = mediaStore.observeMediaChanges()
 
     fun getAllPhotos(): Flow<List<PhotoEntity>> = dao.getAllPhotos()
@@ -30,8 +32,12 @@ class PhotoRepository(private val context: Context) {
     fun getTotalCount(): Flow<Int> = dao.getTotalCount()
     fun getProcessedCount(): Flow<Int> = dao.getProcessedCount()
     fun getQueueCount(): Flow<Int> = dao.getQueueCount()
+    fun getFailedCount(): Flow<Int> = dao.getFailedCount()
+    fun getDiscoveredCount(): Flow<Int> = dao.getDiscoveredCount()
 
     suspend fun getPhotoById(id: Long): PhotoEntity? = dao.getById(id)
+
+    fun getPhotoByIdFlow(id: Long): Flow<PhotoEntity?> = dao.getByIdFlow(id)
 
     suspend fun handleNewMedia(changeUri: Uri?) {
         val images = mediaStore.queryAllImages()
@@ -43,10 +49,7 @@ class PhotoRepository(private val context: Context) {
                     displayName = image.displayName,
                     dateTaken = image.dateAdded
                 )
-                val id = dao.insert(entity)
-                if (id > 0) {
-                    syncManager.enqueueProcessing(id)
-                }
+                dao.insert(entity)
             }
         }
     }
@@ -54,7 +57,31 @@ class PhotoRepository(private val context: Context) {
     suspend fun reanalyze(photoId: Long) {
         val photo = dao.getById(photoId) ?: return
         dao.update(photo.copy(status = PhotoStatus.PENDING, retryCount = 0))
-        syncManager.enqueueProcessing(photoId)
+        syncManager.enqueueBatchProcessing(longArrayOf(photoId))
+    }
+
+    suspend fun enqueueProcessingForPhotos(photoIds: List<Long>) {
+        if (photoIds.isEmpty()) return
+        dao.updateStatusForIds(photoIds, PhotoStatus.PENDING)
+        syncManager.enqueueBatchProcessing(photoIds.toLongArray())
+    }
+
+    suspend fun enqueueCloudProcessing(photoIds: List<Long>) {
+        if (photoIds.isEmpty()) return
+        dao.updateStatusForIds(photoIds, PhotoStatus.PENDING)
+        syncManager.enqueueBatchProcessing(photoIds.toLongArray(), useCloud = true)
+    }
+
+    suspend fun retryAllFailed() {
+        val failed = dao.getFailedForRetry(maxRetries = 100, limit = 500)
+        if (failed.isEmpty()) return
+        val ids = failed.map { it.id }
+        dao.updateStatusForIds(ids, PhotoStatus.PENDING)
+        syncManager.enqueueBatchProcessing(ids.toLongArray())
+    }
+
+    suspend fun deleteAllData() {
+        dao.deleteAll()
     }
 
     fun startBackfill(minDate: Long? = null) {

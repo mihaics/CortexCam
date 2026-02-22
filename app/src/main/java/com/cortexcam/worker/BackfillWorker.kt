@@ -3,14 +3,10 @@ package com.cortexcam.worker
 import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
 import com.cortexcam.data.CortexCamDatabase
 import com.cortexcam.data.MediaStoreRepository
 import com.cortexcam.data.PhotoEntity
-import com.cortexcam.data.PhotoStatus
 
 class BackfillWorker(
     appContext: Context,
@@ -43,15 +39,10 @@ class BackfillWorker(
                 val id = dao.insert(entity)
                 if (id > 0) {
                     inserted++
-                    val workRequest = OneTimeWorkRequestBuilder<PhotoProcessingWorker>()
-                        .setInputData(workDataOf(PhotoProcessingWorker.KEY_PHOTO_ID to id))
-                        .addTag("photo_processing")
-                        .build()
-                    WorkManager.getInstance(applicationContext).enqueue(workRequest)
                 }
             }
         }
-        Log.d(TAG, "Inserted $inserted new photos for processing")
+        Log.d(TAG, "Discovered $inserted new photos")
         return Result.success()
     }
 }

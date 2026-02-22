@@ -9,7 +9,11 @@ class UserPreferences(context: Context) {
         context.getSharedPreferences("cortexcam_prefs", Context.MODE_PRIVATE)
 
     var backfillMode: BackfillMode
-        get() = BackfillMode.valueOf(prefs.getString("backfill_mode", BackfillMode.NEW_ONLY.name)!!)
+        get() = try {
+            BackfillMode.valueOf(prefs.getString("backfill_mode", BackfillMode.NEW_ONLY.name)!!)
+        } catch (_: IllegalArgumentException) {
+            BackfillMode.NEW_ONLY
+        }
         set(value) = prefs.edit().putString("backfill_mode", value.name).apply()
 
     var backfillMinDate: Long
@@ -32,7 +36,15 @@ class UserPreferences(context: Context) {
         get() = prefs.getBoolean("backfill_completed", false)
         set(value) = prefs.edit().putBoolean("backfill_completed", value).apply()
 
+    var modelDownloadUrl: String
+        get() = prefs.getString("model_download_url", DEFAULT_MODEL_URL)!!
+        set(value) = prefs.edit().putString("model_download_url", value).apply()
+
+    companion object {
+        const val DEFAULT_MODEL_URL = "https://huggingface.co/litert-community/Gemma3n-E2B-it/resolve/main/gemma3n_e2b_it_multi_gpu_q8_ekv8.task"
+    }
+
     enum class BackfillMode {
-        ALL, SINCE_DATE, NEW_ONLY
+        ALL, NEW_ONLY
     }
 }

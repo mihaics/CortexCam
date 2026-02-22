@@ -25,6 +25,9 @@ interface PhotoDao {
     @Query("SELECT * FROM photos WHERE id = :id")
     suspend fun getById(id: Long): PhotoEntity?
 
+    @Query("SELECT * FROM photos WHERE id = :id")
+    fun getByIdFlow(id: Long): Flow<PhotoEntity?>
+
     @Query("SELECT * FROM photos WHERE mediaStoreId = :mediaStoreId")
     suspend fun getByMediaStoreId(mediaStoreId: Long): PhotoEntity?
 
@@ -62,6 +65,21 @@ interface PhotoDao {
     @Query("SELECT COUNT(*) FROM photos WHERE status = 'PENDING' OR status = 'PROCESSING'")
     fun getQueueCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM photos WHERE status = 'FAILED'")
+    fun getFailedCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM photos WHERE status = 'DISCOVERED'")
+    fun getDiscoveredCount(): Flow<Int>
+
+    @Query("UPDATE photos SET status = :status, retryCount = 0 WHERE id IN (:ids)")
+    suspend fun updateStatusForIds(ids: List<Long>, status: PhotoStatus)
+
+    @Query("UPDATE photos SET status = 'PENDING' WHERE status = 'PROCESSING'")
+    suspend fun resetStuckProcessing(): Int
+
     @Query("SELECT EXISTS(SELECT 1 FROM photos WHERE mediaStoreId = :mediaStoreId)")
     suspend fun existsByMediaStoreId(mediaStoreId: Long): Boolean
+
+    @Query("DELETE FROM photos")
+    suspend fun deleteAll()
 }

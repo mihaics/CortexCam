@@ -7,8 +7,12 @@ import android.net.Uri
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.cortexcam.BuildConfig
 import com.cortexcam.ai.AiAnalyzer
 import com.cortexcam.ai.AiResult
+import com.cortexcam.ai.GeminiCloudAnalyzer
+import com.cortexcam.ai.MediaPipeAnalyzer
+import com.cortexcam.ai.ModelManager
 import com.cortexcam.data.CortexCamDatabase
 import com.cortexcam.data.PhotoStatus
 import com.cortexcam.metadata.MetadataWriter
@@ -34,27 +38,13 @@ class PhotoProcessingWorker(
 
         dao.update(photo.copy(status = PhotoStatus.PROCESSING))
 
-        val analyzer = AiAnalyzer { applicationContext }
         val writer = MetadataWriter(applicationContext)
 
         return try {
             val uri = Uri.parse(photo.uri)
             val bitmap = loadScaledBitmap(uri) ?: return Result.failure()
 
-            val aiResult = try {
-                analyzer.analyze(bitmap)
-            } catch (e: Exception) {
-                Log.w(TAG, "Prompt API failed, trying fallback", e)
-                val desc = analyzer.describeFallback(bitmap)
-                AiResult(
-                    label = "Photo",
-                    scene = "Unknown",
-                    mood = "Neutral",
-                    objects = emptyList(),
-                    colors = emptyList(),
-                    description = desc
-                )
-            }
+            val aiResult = analyzeWithBestAvailable(bitmap)
 
             try {
                 writer.writeAll(uri, aiResult)
@@ -85,6 +75,37 @@ class PhotoProcessingWorker(
                 )
             )
             if (photo.retryCount < 2) Result.retry() else Result.failure()
+        }
+    }
+
+    private suspend fun analyzeWithBestAvailable(bitmap: Bitmap): AiResult {
+        // 1. Try MediaPipe + Gemma 3n (preferred on-device)
+        val modelManager = ModelManager(applicationContext)
+        val modelPath = modelManager.modelPath()
+        if (modelPath != null && modelManager.hasEnoughRam()) {
+            try {
+                val analyzer = MediaPipeAnalyzer(modelPath)
+                return analyzer.analyze(applicationContext, bitmap)
+            } catch (e: Exception) {
+                Log.w(TAG, "MediaPipe analysis failed, trying ML Kit", e)
+            }
+        }
+
+        // 2. Fall back to ML Kit GenAI on-device
+        val analyzer = AiAnalyzer { applicationContext }
+        try {
+            return analyzer.analyze(bitmap)
+        } catch (e: Exception) {
+            Log.w(TAG, "On-device Prompt API failed, trying image description", e)
+            val desc = analyzer.describeFallback(bitmap)
+            return AiResult(
+                label = "Photo",
+                scene = "Unknown",
+                mood = "Neutral",
+                objects = emptyList(),
+                colors = emptyList(),
+                description = desc
+            )
         } finally {
             analyzer.close()
         }

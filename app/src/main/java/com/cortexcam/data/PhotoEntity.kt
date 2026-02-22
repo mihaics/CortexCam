@@ -28,7 +28,7 @@ data class PhotoEntity(
     val objects: String? = null,
     val colors: String? = null,
     val description: String? = null,
-    val status: PhotoStatus = PhotoStatus.PENDING,
+    val status: PhotoStatus = PhotoStatus.DISCOVERED,
     val retryCount: Int = 0,
     val processedAt: Long? = null,
     val rawAiResponse: String? = null

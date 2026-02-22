@@ -1,5 +1,6 @@
 package com.cortexcam.ui.gallery
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,15 +13,20 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -43,32 +49,60 @@ fun GalleryScreen(
     val filters by viewModel.filters.collectAsState()
     val scenes by viewModel.scenes.collectAsState()
     val moods by viewModel.moods.collectAsState()
+    val isSelectionMode by viewModel.isSelectionMode.collectAsState()
+    val selectedIds by viewModel.selectedIds.collectAsState()
     var showFilters by remember { mutableStateOf(false) }
     var searchExpanded by remember { mutableStateOf(false) }
 
+    BackHandler(enabled = isSelectionMode) {
+        viewModel.clearSelection()
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
-        SearchBar(
-            inputField = {
-                SearchBarDefaults.InputField(
-                    query = filters.searchQuery,
-                    onQueryChange = { viewModel.updateSearch(it) },
-                    onSearch = { searchExpanded = false },
-                    expanded = searchExpanded,
-                    onExpandedChange = { searchExpanded = it },
-                    placeholder = { Text("Search photos...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                    trailingIcon = {
-                        IconButton(onClick = { showFilters = true }) {
-                            Icon(Icons.Default.FilterList, contentDescription = "Filter")
-                        }
+        if (isSelectionMode) {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = { viewModel.clearSelection() }) {
+                        Icon(Icons.Default.Close, contentDescription = "Close selection")
                     }
-                )
-            },
-            expanded = searchExpanded,
-            onExpandedChange = { searchExpanded = it },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            // Search suggestions content (empty for now)
+                },
+                title = { Text("${selectedIds.size} selected") },
+                actions = {
+                    TextButton(onClick = { viewModel.selectAll() }) {
+                        Text("All")
+                    }
+                    TextButton(onClick = { viewModel.analyzeSelected() }) {
+                        Text("Analyze")
+                    }
+                    IconButton(onClick = { viewModel.analyzeSelectedWithCloud() }) {
+                        Icon(Icons.Default.Cloud, contentDescription = "Cloud Analyze")
+                    }
+                }
+            )
+        } else {
+            SearchBar(
+                inputField = {
+                    SearchBarDefaults.InputField(
+                        query = filters.searchQuery,
+                        onQueryChange = { viewModel.updateSearch(it) },
+                        onSearch = { searchExpanded = false },
+                        expanded = searchExpanded,
+                        onExpandedChange = { searchExpanded = it },
+                        placeholder = { Text("Search photos...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                        trailingIcon = {
+                            IconButton(onClick = { showFilters = true }) {
+                                Icon(Icons.Default.FilterList, contentDescription = "Filter")
+                            }
+                        }
+                    )
+                },
+                expanded = searchExpanded,
+                onExpandedChange = { searchExpanded = it },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                // Search suggestions content (empty for now)
+            }
         }
 
         if (photos.isEmpty()) {
@@ -86,7 +120,20 @@ fun GalleryScreen(
                 items(photos, key = { it.id }) { photo ->
                     PhotoGridItem(
                         photo = photo,
-                        onClick = { onPhotoClick(photo.id) },
+                        isSelected = photo.id in selectedIds,
+                        isSelectionMode = isSelectionMode,
+                        onClick = {
+                            if (isSelectionMode) {
+                                viewModel.toggleSelection(photo.id)
+                            } else {
+                                onPhotoClick(photo.id)
+                            }
+                        },
+                        onLongClick = {
+                            if (!isSelectionMode) {
+                                viewModel.enterSelectionMode(photo.id)
+                            }
+                        },
                         modifier = Modifier.aspectRatio(1f)
                     )
                 }

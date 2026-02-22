@@ -37,10 +37,11 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 
     val photos: StateFlow<List<PhotoEntity>> = _filters
         .flatMapLatest { f ->
-            if (f.searchQuery.isNotBlank()) {
-                repository.search(f.searchQuery)
-            } else {
-                repository.filter(f.scene, f.mood, f.minDate, f.maxDate)
+            when {
+                f.searchQuery.isNotBlank() -> repository.search(f.searchQuery)
+                f.scene != null || f.mood != null || f.minDate != null || f.maxDate != null ->
+                    repository.filter(f.scene, f.mood, f.minDate, f.maxDate)
+                else -> repository.getAllPhotos()
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -57,11 +58,65 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     val processedCount: StateFlow<Int> = repository.getProcessedCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
+    private val _selectedIds = MutableStateFlow<Set<Long>>(emptySet())
+    val selectedIds: StateFlow<Set<Long>> = _selectedIds.asStateFlow()
+
+    private val _isSelectionMode = MutableStateFlow(false)
+    val isSelectionMode: StateFlow<Boolean> = _isSelectionMode.asStateFlow()
+
     init {
+        // Reset any photos stuck in PROCESSING from a killed worker
+        viewModelScope.launch {
+            repository.resetStuckProcessing()
+        }
+        // Initial scan: populate Room DB from existing MediaStore photos
+        viewModelScope.launch {
+            repository.handleNewMedia(null)
+        }
+        // Watch for future new photos
         viewModelScope.launch {
             repository.observeMediaChanges().collect { uri ->
                 repository.handleNewMedia(uri)
             }
+        }
+    }
+
+    fun toggleSelection(id: Long) {
+        _selectedIds.value = _selectedIds.value.let {
+            if (id in it) it - id else it + id
+        }
+        if (_selectedIds.value.isEmpty()) {
+            _isSelectionMode.value = false
+        }
+    }
+
+    fun enterSelectionMode(id: Long) {
+        _isSelectionMode.value = true
+        _selectedIds.value = setOf(id)
+    }
+
+    fun clearSelection() {
+        _selectedIds.value = emptySet()
+        _isSelectionMode.value = false
+    }
+
+    fun selectAll() {
+        _selectedIds.value = photos.value.map { it.id }.toSet()
+    }
+
+    fun analyzeSelected() {
+        val ids = _selectedIds.value.toList()
+        clearSelection()
+        viewModelScope.launch {
+            repository.enqueueProcessingForPhotos(ids)
+        }
+    }
+
+    fun analyzeSelectedWithCloud() {
+        val ids = _selectedIds.value.toList()
+        clearSelection()
+        viewModelScope.launch {
+            repository.enqueueCloudProcessing(ids)
         }
     }
 
